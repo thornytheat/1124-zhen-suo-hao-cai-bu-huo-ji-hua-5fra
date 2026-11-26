@@ -4,7 +4,7 @@ from collections import Counter
 import json
 from pathlib import Path
 
-from . import carton_budget, consumption_review, demand_smoothing, outage_today, reorder_bands, usage_receipts
+from . import carton_budget, consumption_review, demand_smoothing, intermittent_guard, outage_today, reorder_bands, usage_receipts
 
 
 SNAPSHOT = 85
@@ -33,15 +33,24 @@ def forecast_validation(forecasts, sessions):
     ]
 
 
-def compose_requests(shelves, trend, intervals):
+def compose_requests(shelves, trend, intervals, guard):
     keyed = {(row['store'],row['sku']):row for row in trend}
     bounds = {(row['store'],row['sku']):row for row in intervals}
+    watch = {(row['store'],row['sku']):row for row in guard}
     for item in shelves:
         identity = item['store'],item['sku']
         model = keyed.get(identity,{})
         forecast = model.get('forecast_total')
         safety = bounds.get(identity,{}).get('cycle_buffer')
-        yield item | {'forecast':forecast or 0,'buffer':safety or 0,'validated':forecast is not None and safety is not None}
+        signal = watch.get(identity,{})
+        # 只有七日预测为零、模型已就绪的间歇耗材才进入守护，证据不足的仍留人工。
+        engaged = forecast == 0 and signal.get('next_issue_expected',False)
+        yield item | {
+            'forecast':forecast or 0,'buffer':safety or 0,
+            'validated':forecast is not None and safety is not None,
+            'guard_next_issue':engaged,
+            'guard_typical_units':signal.get('typical_issue_units',0) if engaged else 0,
+        }
 
 
 def decisions(order, forecasts):
@@ -62,7 +71,8 @@ def run(capacity: int | None = None) -> dict:
     forecast = demand_smoothing.evaluate(known,today=SNAPSHOT)
     validation = forecast_validation(forecast['records'],periods['records'])
     bands = reorder_bands.evaluate(validation,as_of=SNAPSHOT)
-    requests = list(compose_requests(data['stock'],forecast['records'],bands['records']))
+    guard = intermittent_guard.evaluate(known,today=SNAPSHOT)
+    requests = list(compose_requests(data['stock'],forecast['records'],bands['records'],guard['records']))
     money = 1000*(DEFAULT_CAPACITY if capacity is None else capacity)
     purchase = carton_budget.evaluate(requests,money=money)
     closing = [
@@ -92,6 +102,7 @@ def run(capacity: int | None = None) -> dict:
                        ('可售修复','断供期按暴露比例修正，重度缺失期隔离',periods),
                        ('用量建模','同期中位数结合 Croston 稀疏需求模型',forecast),
                        ('残差区间','非重叠七日回测窗口估计安全件数',bands),
+                       ('间歇领用守护','闭店断供不计零需求，按领用事件节奏判断本周期再次领用',guard),
                        ('整箱分配','按优先级、边际短缺减少量和冷位配额采购',purchase),
                        ('消耗复盘','对真实结算窗口同时回放模型与同期基线',review),
                    ]],

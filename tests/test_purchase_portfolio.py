@@ -79,11 +79,28 @@ def test_unknown_forecast_and_nonmoving_stock_dont_create_buying_opportunity():
     assert summary['method']=='BOUNDED_INTEGER_OPTIMUM'
 
 
+def test_guard_line_enters_the_exact_portfolio_with_one_case_cap():
+    guard=supplies('G',forecast=0,pack=10,case_cost=700,cold_capacity=50,
+                   guard_next_issue=True,guard_typical_units=40,on_hand=0,inbound=0)
+    summary=optimize_cartons([guard],money=10000)
+    line,=summary['lines']
+    assert line['sku']=='G' and line['cases']==line['maximum_cases']==1
+    assert line['usable_coverage']==10 and line['unfilled_units']==30
+    assert line['preview_reason']=='INTERMITTENT_NEXT_ISSUE_COVER'
+    assert summary['weighted_coverage']==10 and summary['verified_cost']
+
+
+def test_guard_without_rhythm_evidence_never_enters_the_portfolio():
+    quiet=supplies('Q',forecast=0,guard_next_issue=False,guard_typical_units=0)
+    summary=optimize_cartons([quiet],money=10000)
+    assert summary['lines']==[] and summary['weighted_coverage']==0
+
+
 @pytest.mark.parametrize('capacity',[1,2,5,10,48,70])
 def test_normal_feature_pipeline_reconciles_purchase_budget_with_exact_scenario(capacity):
     values=run(capacity)
     scenarios=values['reconciliation']['purchase_comparison']
-    published=values['stages'][4]['records']
+    published=values['stages'][5]['records']
     assert scenarios['verified_cost']
     assert scenarios['baseline_spend_cents']==sum(row['spent'] for row in published)
     assert scenarios['baseline_spend_cents']==round(100*values['metrics']['建议金额'])

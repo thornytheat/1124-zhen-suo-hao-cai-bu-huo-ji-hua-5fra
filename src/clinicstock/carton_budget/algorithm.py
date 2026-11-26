@@ -10,17 +10,25 @@ from math import ceil, floor
 def demand_inventory(row):
     if not row.validated:
         return 0,None,'MANUAL_BASELINE_REVIEW'
-    remaining = max(0, ceil(row.forecast) + row.buffer - row.on_hand - row.inbound)
+    if row.forecast > 0:
+        remaining = max(0, ceil(row.forecast) + row.buffer - row.on_hand - row.inbound)
+        turnover_limit = max(0,floor((row.forecast*row.min_term_days-row.on_hand-row.inbound)/row.pack))
+    elif row.guard_next_issue:
+        # 七日预测为零的间歇耗材：节奏证据表明本周期还会再次领用，只补到覆盖一次典型领用，
+        # 不按连续周转放大备货；现有（含在途）库存已能撑过这次领用就不补。
+        remaining = max(0, row.guard_typical_units - row.on_hand - row.inbound)
+        turnover_limit = 1
+    else:
+        remaining = max(0, row.buffer - row.on_hand - row.inbound)
+        turnover_limit = 0
     shelf = max(0,row.cold_capacity-row.on_hand-row.inbound)
     requested = ceil(remaining/row.pack)
     shelf_limit = floor(shelf/row.pack)
-    if row.forecast > 0:
-        turnover_limit = max(0,floor((row.forecast*row.min_term_days-row.on_hand-row.inbound)/row.pack))
-    else:
-        turnover_limit = 0
     actual = min(requested,shelf_limit,turnover_limit)
     if not requested:
         code = 'NO_REPLENISHMENT'
+    elif row.forecast == 0 and row.guard_next_issue:
+        code = 'INTERMITTENT_NEXT_ISSUE_COVER' if actual else 'COLD_OR_TURNOVER_LIMIT'
     elif actual != requested:
         code = 'COLD_OR_TURNOVER_LIMIT'
     else:

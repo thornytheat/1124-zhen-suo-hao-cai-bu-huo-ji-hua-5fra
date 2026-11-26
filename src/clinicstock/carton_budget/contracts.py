@@ -61,6 +61,8 @@ class PurchaseRequest:
     critical: bool
     cold_capacity: int
     min_term_days: int
+    guard_next_issue: bool = False
+    guard_typical_units: int = 0
 
 
 def parse(values: Mapping[str, Any]) -> PurchaseRequest:
@@ -78,6 +80,9 @@ def parse(values: Mapping[str, Any]) -> PurchaseRequest:
     critical = flag(values, 'critical', 'carton_budget.critical')
     cold_capacity = integer(values, 'cold_capacity', 0, 100000, 'carton_budget.cold_capacity')
     min_term_days = integer(values, 'min_term_days', 1, 360, 'carton_budget.min_term_days')
+    guard_next_issue = flag(values, 'guard_next_issue', 'carton_budget.guard_next_issue') if 'guard_next_issue' in values else False
+    guard_typical_units = integer(values, 'guard_typical_units', 0, 100000,
+                                  'carton_budget.guard_typical_units') if 'guard_typical_units' in values else 0
     return PurchaseRequest(
         sku=sku,
         store=store,
@@ -91,4 +96,6 @@ def parse(values: Mapping[str, Any]) -> PurchaseRequest:
         critical=critical,
         cold_capacity=cold_capacity,
         min_term_days=min_term_days,
+        guard_next_issue=guard_next_issue,
+        guard_typical_units=guard_typical_units,
     )

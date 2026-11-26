@@ -16,7 +16,7 @@ def completed_case(capacity):
 @pytest.mark.parametrize('capacity', [1,9,48,100])
 def test_stock_and_order_ledgers_conserve_cents_and_fulfillment(capacity):
     plan=completed_case(capacity)
-    stage=plan['stages'][4]['records']
+    stage=plan['stages'][5]['records']
     root=read_warehouse()
     portfolio=plan['reconciliation']['purchase_comparison']
     receipts=plan['reconciliation']['receipt_balance']
@@ -38,7 +38,10 @@ def test_stock_and_order_ledgers_conserve_cents_and_fulfillment(capacity):
             staged_units=order['on_hand']+order['inbound']+order['allocated_cases']*order['pack']
             assert staged_units<=item['cold_capacity']
             assert order['validated']
-            assert order['shortage']==max(0,ceil(order['forecast'])+order['buffer']-order['on_hand']-order['inbound'])
+            if order['forecast']==0 and order['guard_next_issue']:
+                assert order['shortage']==max(0,order['guard_typical_units']-order['on_hand']-order['inbound'])
+            else:
+                assert order['shortage']==max(0,ceil(order['forecast'])+order['buffer']-order['on_hand']-order['inbound'])
         if not order['validated']:
             assert order['state']=='待人工'
             assert not order['allocated_cases'] and order['shortage'] is None
@@ -49,7 +52,7 @@ def test_forecasts_and_reorder_buffers_align_with_only_closed_clinic_sessions():
     by_item={(row['store'],row['sku']):row for row in batch['stages'][2]['records']}
     intervals={(row['store'],row['sku']):row for row in batch['stages'][3]['records']}
     sessions=Counter((row['store'],row['sku']) for row in batch['stages'][1]['records'] if row['eligible'])
-    for stage in batch['stages'][4]['records']:
+    for stage in batch['stages'][5]['records']:
         location=stage['store'],stage['sku']
         model=by_item[location]
         interval=intervals.get(location,{})
@@ -82,7 +85,7 @@ def test_independent_inventory_runs_share_data_but_never_reuse_budget_allocation
 
 def test_per_sku_error_chart_has_no_data_from_unsettled_synthetic_baseline():
     batch=completed_case(48)
-    report=batch['stages'][5]['records']
+    report=batch['stages'][6]['records']
     products={row['label']:row for row in report if row['scope']=='SKU' and row['model_mae'] is not None}
     outline={row['label']:row['value'] for row in batch['series']}
     assert set(outline)==set(products)
@@ -112,7 +115,7 @@ def test_adjustments_do_not_treat_clinic_closure_and_zero_demand_as_one_status()
 
 def test_cash_constrained_request_lines_keep_a_positive_physically_fillable_gap():
     plan=completed_case(1)
-    capped=[item for item in plan['stages'][4]['records'] if item['reason']=='BUDGET_LIMIT']
+    capped=[item for item in plan['stages'][5]['records'] if item['reason']=='BUDGET_LIMIT']
     assert capped
     for line in capped:
         assert line['validated']
